@@ -737,6 +737,7 @@ function abrirLista(id, substituir) {
   if (substituir || (history.state && history.state.lista)) history.replaceState(st, '');
   else history.pushState(st, '');
   $('#novoItem').value = '';
+  S.filtro = '';
   render();
   window.scrollTo(0, 0);
 }
@@ -904,6 +905,45 @@ function linhaItem(it) {
   return li;
 }
 
+// Faixa da busca: "mostrando itens com …", limpar, e atalhos para adicionar
+// itens da lista padrão ou já usados antes que combinam com o texto
+function renderBusca(l, its, palavras, achados) {
+  const box = $('#buscaInfo');
+  if (!palavras.length) { box.hidden = true; box.replaceChildren(); return; }
+  const naLista = new Set(its.map((i) => norm(i.texto)));
+  const combina = (t) => { const n = norm(t); return palavras.every((p) => n.includes(p)); };
+  const cand = new Map();
+  for (const s of catalogo(l.tipo)) for (const i of s.itens) if (combina(i.texto) && !naLista.has(norm(i.texto))) cand.set(norm(i.texto), i.texto);
+  for (const it of S.itens.values()) {
+    const lst = S.listas.get(it.listaId);
+    if (!lst || lst.tipo !== l.tipo || lst.id === l.id) continue;
+    if (combina(it.texto) && !naLista.has(norm(it.texto)) && !cand.has(norm(it.texto))) cand.set(norm(it.texto), it.texto);
+  }
+  const limpar = el('button', { type: 'button', class: 'link', text: '✕ Limpar busca' });
+  limpar.onclick = limparBusca;
+  const partes = [el('div', { class: 'busca-topo' },
+    el('span', { text: achados ? `🔍 ${achados} ${achados === 1 ? 'item' : 'itens'} com "${S.filtro.trim()}"` : `🔍 Nada na lista com "${S.filtro.trim()}"` }),
+    limpar)];
+  const sug = [...cand.values()].sort((a, b) => a.localeCompare(b, 'pt-BR')).slice(0, 8);
+  if (sug.length) {
+    partes.push(el('div', { class: 'busca-sug' }, ...sug.map((t) => {
+      const b = el('button', { type: 'button', class: 'chip-s', text: '+ ' + t });
+      b.onclick = () => { adicionarItem(t); limparBusca(); };
+      return b;
+    })));
+  } else if (!achados) {
+    partes.push(el('p', { class: 'nota', text: 'Toque em + para adicionar como item novo.' }));
+  }
+  box.replaceChildren(...partes);
+  box.hidden = false;
+}
+
+function limparBusca() {
+  $('#novoItem').value = '';
+  S.filtro = '';
+  render();
+}
+
 function renderLista() {
   mostrarTela('telaLista');
   const l = S.listas.get(S.atual);
@@ -911,9 +951,13 @@ function renderLista() {
   document.title = l.nome + ' — Lista Família';
   const its = ordenar(itensDa(l.id));
   const comprar = modoComprar(l);
-  const pend = its.filter((i) => ativo(i, l));
-  const feitos = its.filter((i) => !ativo(i, l));
+  // Busca: o que está digitado no campo "Adicionar item" filtra a lista
+  const palavras = norm(S.filtro || '').split(/\s+/).filter(Boolean);
+  const passa = (i) => !palavras.length || palavras.every((p) => norm(i.texto).includes(p) || norm(i.obs || '').includes(p));
+  const pend = its.filter((i) => ativo(i, l) && passa(i));
+  const feitos = its.filter((i) => !ativo(i, l) && passa(i));
   $('#telaLista').classList.toggle('modo-comprar', comprar);
+  renderBusca(l, its, palavras, pend.length + feitos.length);
   // Agrupa por seção, na ordem do catálogo (itens fora dele vão para "Outros")
   const agrupar = (lista) => {
     if (!PADRAO[l.tipo] || !lista.length) return lista.length ? [el('ul', { class: 'itens' }, ...lista.map(linhaItem))] : [];
@@ -928,7 +972,7 @@ function renderLista() {
   const topo = [];
   if (comprar) {
     topo.push(el('h2', { class: 'titulo-bloco' }, el('span', { text: `${rot(l).topo} (${pend.length})` })));
-    if (!pend.length && its.length) topo.push(el('p', { class: 'vazio pouco', text: rot(l).vazio }));
+    if (!pend.length && its.length && !palavras.length) topo.push(el('p', { class: 'vazio pouco', text: rot(l).vazio }));
   }
   $('#pendentes').replaceChildren(...topo, ...agrupar(pend));
   $('#btnPadrao').hidden = !PADRAO[l.tipo];
@@ -978,8 +1022,12 @@ function ligarEventos() {
     const inp = $('#novoItem');
     adicionarItem(inp.value);
     inp.value = '';
+    S.filtro = '';
+    render();
     inp.focus();
   };
+  $('#novoItem').addEventListener('input', () => { S.filtro = $('#novoItem').value; render(); });
+  $('#novoItem').addEventListener('keydown', (e) => { if (e.key === 'Escape' && S.filtro) { e.preventDefault(); limparBusca(); } });
   $('#btnColar').onclick = dialogoColar;
   // Segurança: ao soltar o dedo em qualquer lugar, libera as atualizações da tela
   const liberar = () => setTimeout(() => {

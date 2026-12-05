@@ -293,3 +293,13 @@ dialog.foto-cheia img { width: 100%; display: block; }
 .btn-foto-nota:active { background: var(--cor-clara); }
 .foto-lista img + img { margin-top: 6px; }
 .foto-carregando { color: #ddd; text-align: center; padding: 40vh 20px 0; margin: 0; }
+
+/* Busca pelo campo de adicionar */
+.busca-info { max-width: 720px; width: 100%; margin: 0 auto 4px; padding: 8px max(16px, env(safe-area-inset-right)) 4px max(16px, env(safe-area-inset-left)); }
+.busca-topo { display: flex; align-items: center; justify-content: space-between; gap: 8px; font-size: 15px; color: var(--suave); }
+.busca-topo .link { font-size: 15px; }
+.busca-sug { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 8px; }
+.busca-sug .chip-s { border-color: var(--cor); color: var(--cor-escura); background: var(--cor-clara); font-weight: 600; }
+.chip-s { padding: 7px 13px; border: 1.5px solid var(--linha); border-radius: 18px; background: var(--fundo); font-size: 15px; }
+.chip-s:active { filter: brightness(.95); }
+.busca-sug .chip-s { border-color: var(--cor); color: var(--cor-escura); background: var(--cor-clara); font-weight: 600; }
