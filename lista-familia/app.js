@@ -971,7 +971,6 @@ function renderLista() {
   };
   const topo = [];
   if (comprar) {
-    topo.push(el('h2', { class: 'titulo-bloco' }, el('span', { text: `${rot(l).topo} (${pend.length})` })));
     if (!pend.length && its.length && !palavras.length) topo.push(el('p', { class: 'vazio pouco', text: rot(l).vazio }));
   }
   $('#pendentes').replaceChildren(...topo, ...agrupar(pend));
