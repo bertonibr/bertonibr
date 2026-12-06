@@ -303,3 +303,6 @@ dialog.foto-cheia img { width: 100%; display: block; }
 .chip-s { padding: 7px 13px; border: 1.5px solid var(--linha); border-radius: 18px; background: var(--fundo); font-size: 15px; }
 .chip-s:active { filter: brightness(.95); }
 .busca-sug .chip-s { border-color: var(--cor); color: var(--cor-escura); background: var(--cor-clara); font-weight: 600; }
+
+/* Atalhos no fim da lista */
+.colar.no-fim { margin: 28px 0 0; padding: 16px 0 0; max-width: none; border-top: 1px solid var(--linha); justify-content: center; gap: 10px 18px; }
