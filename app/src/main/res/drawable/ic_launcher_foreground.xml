@@ -3,10 +3,25 @@
     android:height="108dp"
     android:viewportWidth="108"
     android:viewportHeight="108">
+    <!-- Borda da moeda -->
     <path
-        android:fillColor="#FFFFFF"
-        android:pathData="M36,30h36v48l-6,-4l-6,4l-6,-4l-6,4l-6,-4l-6,4z" />
+        android:fillColor="#633806"
+        android:pathData="M54,28a26,26 0,1 1,0 52a26,26 0,1 1,0 -52z" />
+    <!-- Face da moeda -->
     <path
-        android:fillColor="#2E7D32"
-        android:pathData="M42,40h24v4h-24z M42,50h24v4h-24z M42,60h14v4h-14z" />
+        android:fillColor="#FAC775"
+        android:pathData="M54,32.5a21.5,21.5 0,1 1,0 43a21.5,21.5 0,1 1,0 -43z" />
+    <!-- Cifrão: traço vertical -->
+    <path
+        android:strokeColor="#633806"
+        android:strokeWidth="3.5"
+        android:strokeLineCap="round"
+        android:pathData="M54,38.5L54,69.5" />
+    <!-- Cifrão: S -->
+    <path
+        android:strokeColor="#633806"
+        android:strokeWidth="4.5"
+        android:strokeLineCap="round"
+        android:strokeLineJoin="round"
+        android:pathData="M61.5,46.5C61.5,43.5 58.5,42 54,42C49.5,42 46.5,44 46.5,47.5C46.5,51 50,52.2 54,53.2C58,54.2 61.5,55.5 61.5,59.5C61.5,63.2 58.5,65.5 54,65.5C49.5,65.5 46.5,64 46.5,61" />
 </vector>
