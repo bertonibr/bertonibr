@@ -738,6 +738,7 @@ function abrirLista(id, substituir) {
   else history.pushState(st, '');
   $('#novoItem').value = '';
   S.filtro = '';
+  $('#btnLimparCampo').hidden = true;
   render();
   window.scrollTo(0, 0);
 }
@@ -941,6 +942,7 @@ function renderBusca(l, its, palavras, achados) {
 function limparBusca() {
   $('#novoItem').value = '';
   S.filtro = '';
+  $('#btnLimparCampo').hidden = true;
   render();
 }
 
@@ -1022,10 +1024,18 @@ function ligarEventos() {
     adicionarItem(inp.value);
     inp.value = '';
     S.filtro = '';
+    $('#btnLimparCampo').hidden = true;
     render();
     inp.focus();
   };
-  $('#novoItem').addEventListener('input', () => { S.filtro = $('#novoItem').value; render(); });
+  $('#novoItem').addEventListener('input', () => {
+    S.filtro = $('#novoItem').value;
+    $('#btnLimparCampo').hidden = !S.filtro;
+    render();
+  });
+  // ✕ dentro do campo: apaga o que foi escrito e mantém o teclado aberto
+  $('#btnLimparCampo').addEventListener('pointerdown', (e) => e.preventDefault());   // não tira o foco do campo
+  $('#btnLimparCampo').onclick = () => { limparBusca(); $('#novoItem').focus(); };
   $('#novoItem').addEventListener('keydown', (e) => { if (e.key === 'Escape' && S.filtro) { e.preventDefault(); limparBusca(); } });
   $('#btnColar').onclick = dialogoColar;
   // Segurança: ao soltar o dedo em qualquer lugar, libera as atualizações da tela
