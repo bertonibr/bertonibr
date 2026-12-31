@@ -225,7 +225,7 @@ function escutar() {
 const ROTULOS = {
   mercado: { topo: '🛒 Para comprar', baixo: 'Não precisa comprar', card: 'para comprar', nada: 'nada para comprar',
     vazio: 'Nada para comprar. Marque abaixo o que está faltando.', desmarcar: 'Desmarcar tudo (nada para comprar)' },
-  viagem: { topo: '🧳 Para levar', baixo: 'Não precisa levar', card: 'para levar', nada: 'nada para levar',
+  viagem: { topo: '🧳 Para levar', baixo: 'Selecionar', card: 'para levar', nada: 'nada para levar',
     vazio: 'Nada para levar. Marque abaixo o que vai na mala.', desmarcar: 'Desmarcar tudo (nada para levar)' },
   geral: { topo: '📝 Marcados', baixo: 'Desmarcados', card: 'marcados', nada: 'nada marcado',
     vazio: 'Nada marcado. Marque abaixo o que precisa.', desmarcar: 'Desmarcar tudo' },
@@ -437,7 +437,8 @@ function catalogoCalc(tipo) {
 // Departamento do item na lista: o escolhido à mão (segurar 3 s) ou o da lista padrão
 // Categoria para onde vai o que não tem categoria: "Outros" (Mercado) ou "Geral" (Viagem)
 const SEM_SECAO = (tipo) => (tipo === 'viagem' ? 'Geral' : 'Outros');
-const secoesDe = (tipo) => [...new Set([...catalogo(tipo).map((s) => s.secao), SEM_SECAO(tipo)])];
+const PESSOAS = window.PESSOAS_VIAGEM || ['Geral'];
+const secoesDe = (tipo) => (tipo === 'viagem' ? PESSOAS : [...new Set([...catalogo(tipo).map((s) => s.secao), SEM_SECAO(tipo)])]);
 
 function secaoItem(l, it) {
   if (it.secao && secoesDe(l.tipo).includes(it.secao)) return it.secao;
@@ -445,6 +446,7 @@ function secaoItem(l, it) {
 }
 
 function secaoDe(tipo, texto) {
+  if (tipo === 'viagem') return 'Geral';
   const k = norm(texto);
   for (const s of catalogo(tipo)) if (s.itens.some((i) => norm(i.texto) === k)) return s.secao;
   return SEM_SECAO(tipo);
@@ -596,11 +598,29 @@ function atualizarBotaoCatalogo() {
   $('#dlgPadraoOk').disabled = !n;
 }
 
+// Viagem: coloca itens na lista completa ("Selecionar"), sem pessoa, sem repetir
+function adicionarNaViagemSemPessoa(textos) {
+  const l = S.listas.get(S.atual);
+  const tem = new Set(itensDa(l.id).map((i) => norm(i.texto)));
+  let ordem = Date.now(), n = 0;
+  const ops = [];
+  for (const t of textos) {
+    if (tem.has(norm(t))) continue;
+    tem.add(norm(t)); n++;
+    const o = ordem++;
+    ops.push((b) => b.set(db.collection('itens').doc(), { listaId: l.id, texto: t, feito: !ATIVO(l), ordem: o, criadoPor: primeiroNome(), criadoEm: Date.now() }));
+  }
+  if (n) { ops.push((b) => tocarLista(b, l.id)); emLotes(ops); }
+  toast(n ? `${n} ${n === 1 ? 'item foi' : 'itens foram'} para "Selecionar"` : 'Todos esses itens já estão na lista');
+}
+
 async function dialogoPadrao() {
   const l = S.listas.get(S.atual);
   if (!l || !PADRAO[l.tipo]) return;
   CAT.tipo = l.tipo;
-  CAT.ja = new Set(itensDa(l.id).filter((i) => ativo(i, l)).map((i) => chaveItem(l, i)));
+  CAT.ja = l.tipo === 'viagem'
+    ? new Set(catalogo(l.tipo).flatMap((s) => s.itens.filter((i) => itensDa(l.id).some((x) => norm(x.texto) === norm(i.texto))).map((i) => chave(i.texto, s.secao))))
+    : new Set(itensDa(l.id).filter((i) => ativo(i, l)).map((i) => chaveItem(l, i)));
   CAT.escolhidos = new Set();
   const d = $('#dlgPadrao');
   d.returnValue = '';
@@ -614,7 +634,9 @@ async function dialogoPadrao() {
   // na ordem do catálogo
   const escolhidos = [];
   for (const s of catalogo(tipo)) for (const i of s.itens) if (CAT.escolhidos.has(chave(i.texto, s.secao))) escolhidos.push({ texto: i.texto, secao: s.secao });
-  if (escolhidos.length) adicionarVarios(escolhidos);
+  if (!escolhidos.length) return;
+  if (tipo === 'viagem') adicionarNaViagemSemPessoa(escolhidos.map((e) => e.texto));
+  else adicionarVarios(escolhidos);
 }
 
 async function dialogoColar() {
@@ -624,7 +646,7 @@ async function dialogoColar() {
   d.showModal();
   $('#dlgColarTexto').focus();
   await new Promise((r) => d.addEventListener('close', r, { once: true }));
-  if (d.returnValue === 'ok') adicionarVarios($('#dlgColarTexto').value);
+  if (d.returnValue === 'ok') (S.listas.get(S.atual)?.tipo === 'viagem' ? adicionarNaViagemSemPessoa(separarItens($('#dlgColarTexto').value)) : adicionarVarios($('#dlgColarTexto').value));
 }
 
 // Chave de um item: nome + categoria (na Viagem o mesmo item pode estar em várias pessoas)
@@ -634,29 +656,32 @@ const chaveItem = (l, it) => chave(it.texto, PADRAO[l.tipo] ? secaoItem(l, it) :
 /* ---------- "Para quem?" (listas de Viagem) ----------
    Ao adicionar ou marcar um item, escolhe uma ou mais pessoas.
    O item fica em cada categoria escolhida, cada um com seu ✓. */
-async function dialogoPessoas(l, texto, marcadas) {
+async function dialogoPessoas(l, texto, jaTem, podeSoLista) {
   const d = $('#dlgPessoas');
   $('#dlgPessoasItem').textContent = texto;
+  $('#dlgPessoasSoLista').hidden = !podeSoLista;
   const box = $('#dlgPessoasOpcoes');
-  box.replaceChildren(...secoesDe(l.tipo).map((s) => el('label', { class: 'chip' },
-    el('input', { type: 'checkbox', value: s, checked: marcadas.includes(s) }), el('span', { text: s }))));
-  const atualizar = () => { $('#dlgPessoasOk').disabled = !box.querySelector('input:checked'); };
+  box.replaceChildren(...secoesDe(l.tipo).map((s) => {
+    const tem = jaTem.includes(s);
+    return el('label', { class: 'chip' + (tem ? ' ja' : '') },
+      el('input', { type: 'checkbox', value: s, checked: tem, disabled: tem }), el('span', { text: s }));
+  }));
+  const atualizar = () => { $('#dlgPessoasOk').disabled = !box.querySelector('input:checked:not(:disabled)'); };
   box.onchange = atualizar;
   atualizar();
   d.returnValue = '';
   d.showModal();
   await new Promise((r) => d.addEventListener('close', r, { once: true }));
+  if (d.returnValue === 'solista') return [];
   if (d.returnValue !== 'ok') return null;
-  const escolhidas = [...box.querySelectorAll('input:checked')].map((c) => c.value);
+  const escolhidas = [...box.querySelectorAll('input:checked:not(:disabled)')].map((c) => c.value);
   return escolhidas.length ? escolhidas : null;
 }
 
-// Em quais pessoas este item costuma ir (lista padrão + onde já está nesta lista)
-function pessoasDe(l, texto) {
+// Pessoas que já têm este item marcado nesta lista
+function pessoasComItem(l, texto) {
   const k = norm(texto);
-  const s = new Set();
-  for (const sec of catalogo(l.tipo)) if (sec.itens.some((i) => norm(i.texto) === k)) s.add(sec.secao);
-  return [...s];
+  return [...new Set(itensDa(l.id).filter((i) => norm(i.texto) === k && ativo(i, l) && i.secao).map((i) => i.secao))];
 }
 
 // Coloca/ativa o item em cada pessoa escolhida e lembra na lista padrão
@@ -672,9 +697,6 @@ function colocarNasPessoas(l, texto, secoes) {
       b.set(ref, { listaId: l.id, texto, secao: sec, feito: val, ordem: ordem++, criadoPor: primeiroNome(), criadoEm: Date.now() });
       S.recemAdicionado = ref.id;
     }
-    if (!catalogo(l.tipo).some((s) => s.secao === sec && s.itens.some((i) => norm(i.texto) === norm(texto)))) {
-      adicionarNoCatalogo(l.tipo, sec, texto, true);
-    }
   }
   tocarLista(b, l.id);
   gravar(b.commit());
@@ -687,9 +709,15 @@ async function adicionarItem(texto) {
   if (lv && lv.tipo === 'viagem') {
     const ja = itensDa(lv.id).filter((i) => norm(i.texto) === norm(texto));
     const nome = ja.length ? ja[0].texto : texto;
-    const sugeridas = [...new Set([...pessoasDe(lv, nome), ...ja.map((i) => secaoItem(lv, i))])];
-    const secs = await dialogoPessoas(lv, nome, sugeridas);
-    if (secs) colocarNasPessoas(lv, nome, secs);
+    const secs = await dialogoPessoas(lv, nome, pessoasComItem(lv, nome), !ja.length);
+    if (!secs) return;
+    if (secs.length) colocarNasPessoas(lv, nome, secs);
+    else {   // "Só na lista": fica em Selecionar, sem pessoa
+      const b = db.batch();
+      b.set(db.collection('itens').doc(), { listaId: lv.id, texto: nome, feito: !ATIVO(lv), ordem: Date.now(), criadoPor: primeiroNome(), criadoEm: Date.now() });
+      tocarLista(b, lv.id);
+      gravar(b.commit());
+    }
     return;
   }
   const existente = itensDa(S.atual).find((i) => norm(i.texto) === norm(texto));
@@ -711,9 +739,9 @@ async function adicionarItem(texto) {
 async function alternarItem(it) {
   const l = S.listas.get(it.listaId);
   if (l && l.tipo === 'viagem' && !ativo(it, l)) {
-    // marcando: para quem? (já vem marcada a pessoa deste item)
-    const secs = await dialogoPessoas(l, it.texto, [secaoItem(l, it)]);
-    if (secs) colocarNasPessoas(l, it.texto, secs);
+    // marcando no "Selecionar": para quem? (quem já tem o item aparece travado)
+    const secs = await dialogoPessoas(l, it.texto, pessoasComItem(l, it.texto), false);
+    if (secs && secs.length) colocarNasPessoas(l, it.texto, secs);
     return;
   }
   const b = db.batch();
@@ -727,7 +755,7 @@ function mudarQtd(it, delta) {
   if (q !== (it.qtd || 1)) gravar(db.collection('itens').doc(it.id).update({ qtd: q }));
 }
 
-async function editarItem(it) {
+async function editarItem(it, todos) {
   const d = $('#dlgItem');
   $('#dlgItemTexto').value = it.texto;
   $('#dlgItemQtd').value = it.qtd || 1;
@@ -743,13 +771,16 @@ async function editarItem(it) {
     $('#dlgItemSecao').replaceChildren(...secs.map((s) => el('option', { value: s, text: s, selected: s === secAtual })));
     $('#dlgItemLembrar').checked = true;
   }
+  $('#dlgItemLembrar').closest('label').hidden = !!(l && l.tipo === 'viagem');
+  $('#dlgItemSecaoLinha').hidden = !temCat || !!todos;   // no "Selecionar" não tem categoria
   d.returnValue = '';
   d.showModal();
   await new Promise((r) => d.addEventListener('close', r, { once: true }));
   if (d.returnValue === 'del') {
-    const { id, ...dados } = it;
-    gravar(db.collection('itens').doc(id).delete());
-    toast(`"${it.texto}" excluído`, { texto: 'Desfazer', fn: () => gravar(db.collection('itens').doc(id).set(dados)) });
+    const lista = todos || [it];
+    if (todos && todos.length > 1 && !confirm(`Excluir "${it.texto}" da lista e de todas as pessoas?`)) return;
+    emLotes(lista.map((x) => (b) => b.delete(db.collection('itens').doc(x.id))));
+    toast(`"${it.texto}" excluído`, { texto: 'Desfazer', fn: () => emLotes(lista.map((x) => (b) => { const { id, ...dados } = x; b.set(db.collection('itens').doc(id), dados); })) });
   } else if (d.returnValue === 'ok') {
     const texto = $('#dlgItemTexto').value.trim().replace(/\s+/g, ' ');
     const qtd = Math.min(999, Math.max(1, parseInt($('#dlgItemQtd').value, 10) || 1));
@@ -758,12 +789,15 @@ async function editarItem(it) {
     if (qtd !== (it.qtd || 1)) mud.qtd = qtd;
     const obs = $('#dlgItemObs').value.trim().replace(/\s+/g, ' ').slice(0, 120);
     if (obs !== (it.obs || '')) mud.obs = obs;
-    if (temCat) {
+    if (todos && mud.texto) {   // renomear no "Selecionar": todas as cópias
+      emLotes(todos.filter((x) => x.id !== it.id).map((x) => (b) => b.update(db.collection('itens').doc(x.id), { texto: mud.texto })));
+    }
+    if (temCat && !todos) {
       const sec = $('#dlgItemSecao').value;
       if (sec !== secAtual) mud.secao = sec;
       // Lembrar: guarda o departamento na lista padrão, para da próxima vez já cair lá
       const nome = mud.texto || it.texto;
-      if (sec !== SEM_SECAO(l.tipo) && $('#dlgItemLembrar').checked && (l.tipo === 'viagem' ? !idCatalogo(l.tipo, nome, sec) : secaoDe(l.tipo, nome) !== sec)) {
+      if (l.tipo !== 'viagem' && sec !== SEM_SECAO(l.tipo) && $('#dlgItemLembrar').checked && secaoDe(l.tipo, nome) !== sec) {
         garantirCatalogo(l.tipo);
         const idc = l.tipo === 'viagem' ? null : idCatalogo(l.tipo, nome);
         if (idc) { const c = S.itens.get(idc); S.itens.set(idc, { ...c, secao: sec }); S.ver++; gravar(db.collection('itens').doc(idc).update({ secao: sec, ordem: Date.now() })); }
@@ -972,6 +1006,23 @@ function precoEl(it) {
   return el('span', { class: 'ult-preco', text: `${reais(p.unit)} · ${p.mercado} ${dataBR(p.data).slice(0, 5)}`, title: `Último preço: ${p.nome}` });
 }
 
+// Linha do "Selecionar" (Viagem): o item uma vez só; mostra quem já tem; tocar abre "Para quem?"
+function linhaSelecionar(l, docs) {
+  const base = docs.find((d) => !ativo(d, l)) || docs[0];
+  const quem = [...new Set(docs.filter((d) => ativo(d, l) && d.secao).map((d) => d.secao))];
+  const li = el('li', { class: 'item selecionar', 'data-id': base.id },
+    el('span', { class: 'chk' }),
+    el('span', { class: 'txt' }, el('span', { class: 'nome', text: base.texto }),
+      quem.length ? el('span', { class: 'quem', text: 'com: ' + quem.join(', ') }) : null,
+      base.obs ? el('span', { class: 'obs', text: base.obs }) : null),
+    el('button', { class: 'edit', text: '✎', ariaLabel: 'Editar ' + base.texto }));
+  li.onclick = (e) => {
+    if (e.target.closest('.edit')) return editarItem(base, docs);
+    alternarItem({ ...base, feito: !ATIVO(l) });   // sempre pergunta "Para quem?"
+  };
+  return li;
+}
+
 function linhaItem(it) {
   const li = el('li', { class: 'item' + (it.feito ? ' feito' : '') + (S.recemAdicionado === it.id ? ' novo' : ''), 'data-id': it.id },
     el('span', { class: 'chk', role: 'checkbox', ariaChecked: String(!!it.feito) }),
@@ -1064,13 +1115,24 @@ function renderLista() {
   $('#btnPadrao').textContent = (l.tipo === 'viagem' ? '🧳' : '🛒') + ' Escolher da lista padrão';
   $('#btnNota').hidden = l.tipo !== 'mercado';
   const esconder = false;   // "Ocultar" foi substituído por "Limpar"
-  $('#feitos').replaceChildren(...(esconder ? [] : (comprar ? agrupar(feitos) : [el('ul', { class: 'itens' }, ...feitos.map(linhaItem))])));
+  let qtdBaixo = feitos.length;
+  if (l.tipo === 'viagem') {
+    // Selecionar: todos os itens da lista, uma vez cada, sem categoria
+    const porNome = new Map();
+    for (const i of its.filter(passa)) { const k = norm(i.texto); if (!porNome.has(k)) porNome.set(k, []); porNome.get(k).push(i); }
+    const linhas = [...porNome.values()].map((docs) => linhaSelecionar(l, docs));
+    qtdBaixo = linhas.length;
+    $('#feitos').replaceChildren(...(linhas.length ? [el('ul', { class: 'itens' }, ...linhas)] : []));
+  } else {
+    $('#feitos').replaceChildren(...(esconder ? [] : (comprar ? agrupar(feitos) : [el('ul', { class: 'itens' }, ...feitos.map(linhaItem))])));
+  }
   $('#listaVazia').hidden = its.length > 0;
-  $('#secFeitos').hidden = feitos.length === 0;
-  $('#tituloFeitos').textContent = comprar ? `${rot(l).baixo} (${feitos.length})` : `Marcados (${feitos.length})`;
+  $('#secFeitos').hidden = qtdBaixo === 0;
+  $('#tituloFeitos').textContent = comprar ? `${rot(l).baixo} (${qtdBaixo})` : `Marcados (${qtdBaixo})`;
   $('#btnLimparFeitos').textContent = 'Limpar';
   $('#btnLimparFeitos').title = `Tirar da lista os itens de "${rot(l).baixo}"`;
   $('#btnLimparFeitos').hidden = !feitos.length;
+  $('#btnLimparFeitos').title = l.tipo === 'viagem' ? 'Tirar da lista completa os itens que não estão com ninguém' : $('#btnLimparFeitos').title;
   S.recemAdicionado = null;
 
   // Sugestões: itens já usados em listas do mesmo tipo e que não estão na lista aqui

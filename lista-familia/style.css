@@ -319,3 +319,7 @@ dialog.foto-cheia img { width: 100%; display: block; }
 /* "Para quem?" */
 .chips.pessoas { gap: 10px; }
 .chips.pessoas .chip span { padding: 11px 16px; font-size: 17px; }
+
+/* Viagem: "Selecionar" (lista completa) */
+.item.selecionar .quem { font-size: 13px; color: var(--cor-escura); margin-top: 1px; }
+.chips.pessoas .chip.ja span { background: var(--cor-clara); border-color: var(--cor); color: var(--cor-escura); border-style: solid; }
