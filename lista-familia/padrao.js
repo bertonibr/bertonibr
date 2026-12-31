@@ -25,4 +25,13 @@ window.LISTA_PADRAO = {
       'Presunto', 'Queijo branco', 'Requeijão', 'Suco de laranja', 'Suco de uva (Antonella)',
     ] },
   ],
+  // Viagem: uma categoria por pessoa. Itens sem categoria vão para "Geral".
+  viagem: [
+    { secao: 'Bruno', itens: [] },
+    { secao: 'Giovanna', itens: [] },
+    { secao: 'Antonella', itens: [] },
+    { secao: 'Giulia', itens: [] },
+    { secao: 'Mel', itens: [] },
+    { secao: 'Geral', itens: [] },
+  ],
 };

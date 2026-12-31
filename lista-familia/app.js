@@ -429,15 +429,19 @@ function catalogoCalc(tipo) {
 }
 
 // Departamento do item na lista: o escolhido à mão (segurar 3 s) ou o da lista padrão
+// Categoria para onde vai o que não tem categoria: "Outros" (Mercado) ou "Geral" (Viagem)
+const SEM_SECAO = (tipo) => (tipo === 'viagem' ? 'Geral' : 'Outros');
+const secoesDe = (tipo) => [...new Set([...catalogo(tipo).map((s) => s.secao), SEM_SECAO(tipo)])];
+
 function secaoItem(l, it) {
-  if (it.secao && (it.secao === 'Outros' || catalogo(l.tipo).some((s) => s.secao === it.secao))) return it.secao;
+  if (it.secao && secoesDe(l.tipo).includes(it.secao)) return it.secao;
   return secaoDe(l.tipo, it.texto);
 }
 
 function secaoDe(tipo, texto) {
   const k = norm(texto);
   for (const s of catalogo(tipo)) if (s.itens.some((i) => norm(i.texto) === k)) return s.secao;
-  return 'Outros';
+  return SEM_SECAO(tipo);
 }
 
 // Copia o catálogo padrão para a nuvem (uma vez). IDs fixos: se os dois
@@ -655,7 +659,8 @@ async function editarItem(it) {
   const secAtual = temCat ? secaoItem(l, it) : null;
   $('#dlgItemSecaoLinha').hidden = !temCat;
   if (temCat) {
-    const secs = [...catalogo(l.tipo).map((s) => s.secao), 'Outros'];
+    const secs = secoesDe(l.tipo);
+    $('#dlgItemSecaoNome').textContent = l.tipo === 'viagem' ? 'Categoria' : 'Departamento';
     $('#dlgItemSecao').replaceChildren(...secs.map((s) => el('option', { value: s, text: s, selected: s === secAtual })));
     $('#dlgItemLembrar').checked = true;
   }
@@ -679,7 +684,7 @@ async function editarItem(it) {
       if (sec !== secAtual) mud.secao = sec;
       // Lembrar: guarda o departamento na lista padrão, para da próxima vez já cair lá
       const nome = mud.texto || it.texto;
-      if (sec !== 'Outros' && $('#dlgItemLembrar').checked && secaoDe(l.tipo, nome) !== sec) {
+      if (sec !== SEM_SECAO(l.tipo) && $('#dlgItemLembrar').checked && secaoDe(l.tipo, nome) !== sec) {
         garantirCatalogo(l.tipo);
         const idc = idCatalogo(l.tipo, nome);
         if (idc) { const c = S.itens.get(idc); S.itens.set(idc, { ...c, secao: sec }); S.ver++; gravar(db.collection('itens').doc(idc).update({ secao: sec, ordem: Date.now() })); }
@@ -718,7 +723,7 @@ function menuLista() {
   const l = S.listas.get(S.atual);
   if (!l) return;
   menu(l.nome, [
-    ...(PADRAO[l.tipo] ? [{ texto: '🛒  Escolher da lista padrão', fn: dialogoPadrao }] : []),
+    ...(PADRAO[l.tipo] ? [{ texto: (l.tipo === 'viagem' ? '🧳' : '🛒') + '  Escolher da lista padrão', fn: dialogoPadrao }] : []),
     { texto: '📋  Adicionar vários itens (colar lista)', fn: dialogoColar },
     ...(l.tipo === 'mercado' ? [{ texto: '🧾  Lançar nota fiscal', fn: () => dialogoNota() }, { texto: '📈  Preços e notas', fn: () => dialogoPrecos() }] : []),
     { texto: '✏️  Renomear / mudar tipo', fn: () => dialogoLista(l) },
@@ -963,8 +968,8 @@ function renderLista() {
   // Agrupa por seção, na ordem do catálogo (itens fora dele vão para "Outros")
   const agrupar = (lista) => {
     if (!PADRAO[l.tipo] || !lista.length) return lista.length ? [el('ul', { class: 'itens' }, ...lista.map(linhaItem))] : [];
-    const grupos = new Map([...PADRAO[l.tipo].map((s) => s.secao), 'Outros'].map((s) => [s, []]));
-    for (const it of lista) { const s = secaoItem(l, it); (grupos.get(s) || grupos.get('Outros')).push(it); }
+    const grupos = new Map(secoesDe(l.tipo).map((s) => [s, []]));
+    for (const it of lista) { const s = secaoItem(l, it); (grupos.get(s) || grupos.get(SEM_SECAO(l.tipo))).push(it); }
     const partes = [];
     for (const [sec, g] of grupos) {
       if (g.length) partes.push(el('h3', { class: 'sec', text: `${sec} (${g.length})` }), el('ul', { class: 'itens' }, ...g.map(linhaItem)));
@@ -977,6 +982,7 @@ function renderLista() {
   }
   $('#pendentes').replaceChildren(...topo, ...agrupar(pend));
   $('#btnPadrao').hidden = !PADRAO[l.tipo];
+  $('#btnPadrao').textContent = (l.tipo === 'viagem' ? '🧳' : '🛒') + ' Escolher da lista padrão';
   $('#btnNota').hidden = l.tipo !== 'mercado';
   const esconder = false;   // "Ocultar" foi substituído por "Limpar"
   $('#feitos').replaceChildren(...(esconder ? [] : (comprar ? agrupar(feitos) : [el('ul', { class: 'itens' }, ...feitos.map(linhaItem))])));
