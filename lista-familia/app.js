@@ -681,7 +681,7 @@ async function dialogoPessoas(l, texto, jaTem, podeSoLista) {
 // Pessoas que já têm este item marcado nesta lista
 function pessoasComItem(l, texto) {
   const k = norm(texto);
-  return [...new Set(itensDa(l.id).filter((i) => norm(i.texto) === k && ativo(i, l) && i.secao).map((i) => i.secao))];
+  return [...new Set(itensDa(l.id).filter((i) => norm(i.texto) === k && ativo(i, l)).map((i) => secaoItem(l, i)))];
 }
 
 // Coloca/ativa o item em cada pessoa escolhida e lembra na lista padrão
@@ -1009,7 +1009,9 @@ function precoEl(it) {
 // Linha do "Selecionar" (Viagem): o item uma vez só; mostra quem já tem; tocar abre "Para quem?"
 function linhaSelecionar(l, docs) {
   const base = docs.find((d) => !ativo(d, l)) || docs[0];
-  const quem = [...new Set(docs.filter((d) => ativo(d, l) && d.secao).map((d) => d.secao))];
+  // pessoa de cada cópia marcada (sem pessoa escolhida = Geral)
+  const quem = [...new Set(docs.filter((d) => ativo(d, l)).map((d) => secaoItem(l, d)))]
+    .sort((a, b) => PESSOAS.indexOf(a) - PESSOAS.indexOf(b));
   const li = el('li', { class: 'item selecionar', 'data-id': base.id },
     el('span', { class: 'chk' }),
     el('span', { class: 'txt' }, el('span', { class: 'nome', text: base.texto }),
