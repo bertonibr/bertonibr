@@ -323,3 +323,10 @@ dialog.foto-cheia img { width: 100%; display: block; }
 /* Viagem: "Selecionar" (lista completa) */
 .item.selecionar .quem { font-size: 13px; color: var(--cor-escura); margin-top: 1px; }
 .chips.pessoas .chip.ja span { background: var(--cor-clara); border-color: var(--cor); color: var(--cor-escura); border-style: solid; }
+
+/* Só a caixinha marca/desmarca: o resto da linha não reage ao toque */
+.item { cursor: default; }
+.item:active { background: transparent; }
+.item .chk { pointer-events: auto; cursor: pointer; }
+.item .chk::before { content: ""; position: absolute; inset: -14px -12px -14px -16px; }   /* área de toque maior */
+.item .chk:active { background: var(--cor-clara); }

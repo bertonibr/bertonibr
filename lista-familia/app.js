@@ -1022,7 +1022,8 @@ function linhaSelecionar(l, docs) {
     el('button', { class: 'edit', text: '✎', ariaLabel: 'Editar ' + base.texto }));
   li.onclick = (e) => {
     if (e.target.closest('.edit')) return editarItem(base, docs);
-    alternarItem({ ...base, feito: !ATIVO(l) });   // sempre pergunta "Para quem?"
+    // só a caixinha marca (tocar no nome não faz nada)
+    if (e.target.closest('.chk')) alternarItem({ ...base, feito: !ATIVO(l) });   // sempre pergunta "Para quem?"
   };
   return li;
 }
@@ -1040,7 +1041,7 @@ function linhaItem(it) {
     if (li._arrastou) { li._arrastou = false; return; }
     if (e.target.closest('.qtd')) { /* toque na quantidade não marca o item */ }
     else if (e.target.closest('.edit')) editarItem(it);
-    else alternarItem(it);
+    else if (e.target.closest('.chk')) alternarItem(it);   // só a caixinha marca/desmarca
   };
   return li;
 }
