@@ -274,6 +274,7 @@ function duplicarLista(lista) {
   for (const it of itensDa(lista.id)) {
     ops.push((b) => b.set(db.collection('itens').doc(), {
       listaId: ref.id, texto: it.texto, feito: false, ordem: it.ordem, criadoPor: primeiroNome(), criadoEm: agora,
+      ...(it.secao ? { secao: it.secao } : {}),
     }));
   }
   S.criando = ref.id;
@@ -371,18 +372,23 @@ function adicionarVarios(texto) {
   if (!S.atual) return 0;
   const linhas = Array.isArray(texto) ? texto : separarItens(texto);
   const l = S.listas.get(S.atual), val = ATIVO(l);
-  const existentes = new Map(itensDa(S.atual).map((i) => [norm(i.texto), i]));
+  // cada linha pode ser texto ou { texto, secao } (vindo da lista padrão)
+  const existentes = new Map(itensDa(S.atual).map((i) => [chaveItem(l, i), i]));
   const ops = [];
   let novos = 0, ordem = Date.now();
-  for (const t of linhas) {
-    const k = norm(t);
+  for (const linha of linhas) {
+    const t = typeof linha === 'string' ? linha : linha.texto;
+    const sec = typeof linha === 'string' ? null : linha.secao;
+    const k = sec ? chave(t, sec) : chaveItem(l, { texto: t });
     const ex = existentes.get(k);
     if (ex && ativo(ex, l)) continue;         // já está na lista
     const o = ordem++;
     if (ex) ops.push((b) => b.update(db.collection('itens').doc(ex.id), { feito: val, ordem: o }));
     else {
       const ref = db.collection('itens').doc();
-      ops.push((b) => b.set(ref, { listaId: S.atual, texto: t, feito: val, ordem: o, criadoPor: primeiroNome(), criadoEm: Date.now() }));
+      const dados = { listaId: S.atual, texto: t, feito: val, ordem: o, criadoPor: primeiroNome(), criadoEm: Date.now() };
+      if (sec && l.tipo === 'viagem') dados.secao = sec;
+      ops.push((b) => b.set(ref, dados));
     }
     existentes.set(k, { feito: val });
     novos++;
@@ -467,17 +473,21 @@ function garantirCatalogo(tipo) {
   }
 }
 
-function idCatalogo(tipo, texto) {
+function idCatalogo(tipo, texto, secao) {
   const k = norm(texto);
-  for (const s of catalogo(tipo)) for (const i of s.itens) if (norm(i.texto) === k) return i.id;
+  for (const s of catalogo(tipo)) {
+    if (secao && s.secao !== secao) continue;
+    for (const i of s.itens) if (norm(i.texto) === k) return i.id;
+  }
   return null;
 }
 
-function adicionarNoCatalogo(tipo, secao, texto) {
+function adicionarNoCatalogo(tipo, secao, texto, silencioso) {
   texto = texto.trim().replace(/\s+/g, ' ').slice(0, 200);
   if (!texto) return false;
   garantirCatalogo(tipo);
-  if (idCatalogo(tipo, texto)) { toast(`"${texto}" já está na lista padrão`); return false; }
+  // Na Viagem o mesmo item pode estar em várias pessoas; no Mercado, uma vez só
+  if (idCatalogo(tipo, texto, tipo === 'viagem' ? secao : null)) { if (!silencioso) toast(`"${texto}" já está na lista padrão`); return false; }
   const ref = db.collection('itens').doc();
   const dados = { listaId: LISTA_CAT(tipo), texto, secao, ordem: Date.now() };
   S.itens.set(ref.id, { id: ref.id, ...dados }); S.ver++;
@@ -485,9 +495,9 @@ function adicionarNoCatalogo(tipo, secao, texto) {
   return true;
 }
 
-async function editarItemCatalogo(tipo, texto) {
+async function editarItemCatalogo(tipo, texto, secaoAtual) {
   garantirCatalogo(tipo);
-  const id = idCatalogo(tipo, texto);
+  const id = idCatalogo(tipo, texto, secaoAtual);
   const it = id && S.itens.get(id);
   if (!it) return;
   const d = $('#dlgCat');
@@ -508,7 +518,7 @@ async function editarItemCatalogo(tipo, texto) {
     const texto2 = $('#dlgCatTexto').value.trim().replace(/\s+/g, ' ').slice(0, 200);
     const secao = sel.value;
     if (!texto2) return;
-    if (norm(texto2) !== norm(it.texto) && idCatalogo(tipo, texto2)) { toast(`"${texto2}" já está na lista padrão`); return; }
+    if ((norm(texto2) !== norm(it.texto) || secao !== it.secao) && idCatalogo(tipo, texto2, tipo === 'viagem' ? secao : null) && idCatalogo(tipo, texto2, tipo === 'viagem' ? secao : null) !== id) { toast(`"${texto2}" já está na lista padrão`); return; }
     const mud = {};
     if (texto2 !== it.texto) mud.texto = texto2;
     if (secao !== it.secao) { mud.secao = secao; mud.ordem = Date.now(); }
@@ -525,7 +535,7 @@ function renderCatalogo() {
   const topo = box.scrollTop;
   box.replaceChildren();
   for (const s of catalogo(CAT.tipo)) {
-    const chips = s.itens.map((i) => chipCatalogo(i.texto));
+    const chips = s.itens.map((i) => chipCatalogo(i.texto, s.secao));
     const add = el('button', { type: 'button', class: 'chip-add', text: '+', ariaLabel: `Adicionar item em ${s.secao}` });
     add.onclick = () => abrirCampoNovo(add, s.secao);
     box.append(el('h3', { class: 'sec', text: s.secao }), el('div', { class: 'chips' }, ...chips, add));
@@ -534,8 +544,8 @@ function renderCatalogo() {
   atualizarBotaoCatalogo();
 }
 
-function chipCatalogo(nome) {
-  const k = norm(nome);
+function chipCatalogo(nome, secao) {
+  const k = chave(nome, secao);
   const ja = CAT.ja.has(k);
   const cb = el('input', { type: 'checkbox', value: nome, checked: ja || CAT.escolhidos.has(k), disabled: ja });
   cb.onchange = () => { if (cb.checked) CAT.escolhidos.add(k); else CAT.escolhidos.delete(k); atualizarBotaoCatalogo(); };
@@ -550,7 +560,7 @@ function chipCatalogo(nome) {
     timer = setTimeout(() => {
       disparou = true; chip.classList.remove('segurando');
       if (navigator.vibrate) navigator.vibrate(30);
-      editarItemCatalogo(CAT.tipo, nome).then(renderCatalogo);
+      editarItemCatalogo(CAT.tipo, nome, secao).then(renderCatalogo);
     }, SEGURAR_MS);
   });
   chip.addEventListener('pointermove', (e) => { if (Math.abs(e.clientX - x0) > 10 || Math.abs(e.clientY - y0) > 10) parar(); });
@@ -569,7 +579,7 @@ function abrirCampoNovo(botao, secao) {
   botao.replaceWith(linha);
   const salvar = () => {
     if (inp.value.trim() && adicionarNoCatalogo(CAT.tipo, secao, inp.value)) {
-      CAT.escolhidos.add(norm(inp.value.trim().replace(/\s+/g, ' ')));   // já vem marcado para adicionar
+      CAT.escolhidos.add(chave(inp.value.trim().replace(/\s+/g, ' '), secao));   // já vem marcado para adicionar
       toast(`"${inp.value.trim()}" adicionado à lista padrão`);
     }
     renderCatalogo();
@@ -590,7 +600,7 @@ async function dialogoPadrao() {
   const l = S.listas.get(S.atual);
   if (!l || !PADRAO[l.tipo]) return;
   CAT.tipo = l.tipo;
-  CAT.ja = new Set(itensDa(l.id).filter((i) => ativo(i, l)).map((i) => norm(i.texto)));
+  CAT.ja = new Set(itensDa(l.id).filter((i) => ativo(i, l)).map((i) => chaveItem(l, i)));
   CAT.escolhidos = new Set();
   const d = $('#dlgPadrao');
   d.returnValue = '';
@@ -603,7 +613,7 @@ async function dialogoPadrao() {
   if (d.returnValue !== 'ok') return;
   // na ordem do catálogo
   const escolhidos = [];
-  for (const s of catalogo(tipo)) for (const i of s.itens) if (CAT.escolhidos.has(norm(i.texto))) escolhidos.push(i.texto);
+  for (const s of catalogo(tipo)) for (const i of s.itens) if (CAT.escolhidos.has(chave(i.texto, s.secao))) escolhidos.push({ texto: i.texto, secao: s.secao });
   if (escolhidos.length) adicionarVarios(escolhidos);
 }
 
@@ -617,9 +627,71 @@ async function dialogoColar() {
   if (d.returnValue === 'ok') adicionarVarios($('#dlgColarTexto').value);
 }
 
-function adicionarItem(texto) {
+// Chave de um item: nome + categoria (na Viagem o mesmo item pode estar em várias pessoas)
+const chave = (texto, secao) => norm(texto) + '|' + (secao || '');
+const chaveItem = (l, it) => chave(it.texto, PADRAO[l.tipo] ? secaoItem(l, it) : '');
+
+/* ---------- "Para quem?" (listas de Viagem) ----------
+   Ao adicionar ou marcar um item, escolhe uma ou mais pessoas.
+   O item fica em cada categoria escolhida, cada um com seu ✓. */
+async function dialogoPessoas(l, texto, marcadas) {
+  const d = $('#dlgPessoas');
+  $('#dlgPessoasItem').textContent = texto;
+  const box = $('#dlgPessoasOpcoes');
+  box.replaceChildren(...secoesDe(l.tipo).map((s) => el('label', { class: 'chip' },
+    el('input', { type: 'checkbox', value: s, checked: marcadas.includes(s) }), el('span', { text: s }))));
+  const atualizar = () => { $('#dlgPessoasOk').disabled = !box.querySelector('input:checked'); };
+  box.onchange = atualizar;
+  atualizar();
+  d.returnValue = '';
+  d.showModal();
+  await new Promise((r) => d.addEventListener('close', r, { once: true }));
+  if (d.returnValue !== 'ok') return null;
+  const escolhidas = [...box.querySelectorAll('input:checked')].map((c) => c.value);
+  return escolhidas.length ? escolhidas : null;
+}
+
+// Em quais pessoas este item costuma ir (lista padrão + onde já está nesta lista)
+function pessoasDe(l, texto) {
+  const k = norm(texto);
+  const s = new Set();
+  for (const sec of catalogo(l.tipo)) if (sec.itens.some((i) => norm(i.texto) === k)) s.add(sec.secao);
+  return [...s];
+}
+
+// Coloca/ativa o item em cada pessoa escolhida e lembra na lista padrão
+function colocarNasPessoas(l, texto, secoes) {
+  const val = ATIVO(l);
+  const b = db.batch();
+  let ordem = Date.now();
+  for (const sec of secoes) {
+    const ex = itensDa(l.id).find((i) => norm(i.texto) === norm(texto) && secaoItem(l, i) === sec);
+    if (ex) { if (!ativo(ex, l)) b.update(db.collection('itens').doc(ex.id), { feito: val, ordem: ordem++, feitoPor: primeiroNome() }); }
+    else {
+      const ref = db.collection('itens').doc();
+      b.set(ref, { listaId: l.id, texto, secao: sec, feito: val, ordem: ordem++, criadoPor: primeiroNome(), criadoEm: Date.now() });
+      S.recemAdicionado = ref.id;
+    }
+    if (!catalogo(l.tipo).some((s) => s.secao === sec && s.itens.some((i) => norm(i.texto) === norm(texto)))) {
+      adicionarNoCatalogo(l.tipo, sec, texto, true);
+    }
+  }
+  tocarLista(b, l.id);
+  gravar(b.commit());
+}
+
+async function adicionarItem(texto) {
   texto = texto.trim().replace(/\s+/g, ' ');
   if (!texto || !S.atual) return;
+  const lv = S.listas.get(S.atual);
+  if (lv && lv.tipo === 'viagem') {
+    const ja = itensDa(lv.id).filter((i) => norm(i.texto) === norm(texto));
+    const nome = ja.length ? ja[0].texto : texto;
+    const sugeridas = [...new Set([...pessoasDe(lv, nome), ...ja.map((i) => secaoItem(lv, i))])];
+    const secs = await dialogoPessoas(lv, nome, sugeridas);
+    if (secs) colocarNasPessoas(lv, nome, secs);
+    return;
+  }
   const existente = itensDa(S.atual).find((i) => norm(i.texto) === norm(texto));
   const l = S.listas.get(S.atual), val = ATIVO(l);
   if (existente && ativo(existente, l)) { toast(`"${existente.texto}" já está na lista`); S.recemAdicionado = existente.id; render(); return; }
@@ -636,7 +708,14 @@ function adicionarItem(texto) {
   gravar(b.commit());
 }
 
-function alternarItem(it) {
+async function alternarItem(it) {
+  const l = S.listas.get(it.listaId);
+  if (l && l.tipo === 'viagem' && !ativo(it, l)) {
+    // marcando: para quem? (já vem marcada a pessoa deste item)
+    const secs = await dialogoPessoas(l, it.texto, [secaoItem(l, it)]);
+    if (secs) colocarNasPessoas(l, it.texto, secs);
+    return;
+  }
   const b = db.batch();
   b.update(db.collection('itens').doc(it.id), { feito: !it.feito, feitoPor: !it.feito ? primeiroNome() : null });
   tocarLista(b, it.listaId);
@@ -684,9 +763,9 @@ async function editarItem(it) {
       if (sec !== secAtual) mud.secao = sec;
       // Lembrar: guarda o departamento na lista padrão, para da próxima vez já cair lá
       const nome = mud.texto || it.texto;
-      if (sec !== SEM_SECAO(l.tipo) && $('#dlgItemLembrar').checked && secaoDe(l.tipo, nome) !== sec) {
+      if (sec !== SEM_SECAO(l.tipo) && $('#dlgItemLembrar').checked && (l.tipo === 'viagem' ? !idCatalogo(l.tipo, nome, sec) : secaoDe(l.tipo, nome) !== sec)) {
         garantirCatalogo(l.tipo);
-        const idc = idCatalogo(l.tipo, nome);
+        const idc = l.tipo === 'viagem' ? null : idCatalogo(l.tipo, nome);
         if (idc) { const c = S.itens.get(idc); S.itens.set(idc, { ...c, secao: sec }); S.ver++; gravar(db.collection('itens').doc(idc).update({ secao: sec, ordem: Date.now() })); }
         else adicionarNoCatalogo(l.tipo, sec, nome);
       }
@@ -1072,7 +1151,7 @@ function ligarEventos() {
   $('#btnAbrirPrecos').onclick = () => { $('#dlgNota').close('cancel'); dialogoPrecos(); };
   $('#dlgPadraoTodos').onclick = () => {
     const todos = [];
-    for (const s of catalogo(CAT.tipo)) for (const i of s.itens) if (!CAT.ja.has(norm(i.texto))) todos.push(norm(i.texto));
+    for (const s of catalogo(CAT.tipo)) for (const i of s.itens) if (!CAT.ja.has(chave(i.texto, s.secao))) todos.push(chave(i.texto, s.secao));
     const marcar = todos.some((k) => !CAT.escolhidos.has(k));
     CAT.escolhidos = new Set(marcar ? todos : []);
     renderCatalogo();
