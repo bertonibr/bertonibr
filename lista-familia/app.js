@@ -537,7 +537,7 @@ function renderCatalogo() {
   const topo = box.scrollTop;
   box.replaceChildren();
   for (const s of catalogo(CAT.tipo)) {
-    const chips = s.itens.map((i) => chipCatalogo(i.texto, s.secao));
+    const chips = [...s.itens].sort((a, b) => alfa.compare(a.texto, b.texto)).map((i) => chipCatalogo(i.texto, s.secao));
     const add = el('button', { type: 'button', class: 'chip-add', text: '+', ariaLabel: `Adicionar item em ${s.secao}` });
     add.onclick = () => abrirCampoNovo(add, s.secao);
     box.append(el('h3', { class: 'sec', text: s.secao }), el('div', { class: 'chips' }, ...chips, add));
@@ -873,7 +873,9 @@ window.addEventListener('popstate', () => {
 });
 
 /* ---------- Desenho ---------- */
-const ordenar = (its) => its.sort((a, b) => (a.ordem || 0) - (b.ordem || 0));
+// Ordem alfabética (sem diferenciar maiúsculas e acentos)
+const alfa = new Intl.Collator('pt-BR', { sensitivity: 'base', numeric: true });
+const ordenar = (its) => its.sort((a, b) => alfa.compare(a.texto, b.texto) || (a.ordem || 0) - (b.ordem || 0));
 
 function render() {
   if (S.arrastando) { S.renderPendente = true; return; }   // não redesenha no meio de um arrasto
